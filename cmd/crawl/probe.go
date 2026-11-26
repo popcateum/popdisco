@@ -118,7 +118,11 @@ func checkPeer(ctx context.Context, n *enode.Node, key *ecdsa.PrivateKey) (forki
 	conn.SetSnappy(remote.Version >= 5)
 	// The crawler has no chain database and advertises only Popcateum genesis.
 	genesis := params.MainnetGenesisHash
-	ours := eth.StatusPacket{ProtocolVersion: uint32(version), NetworkID: params.MainnetChainConfig.ChainID.Uint64(), TD: big.NewInt(1213950605), Head: genesis, Genesis: genesis, ForkID: forkid.NewID(params.MainnetChainConfig, genesis, 0, 0)}
+	ours := eth.StatusPacket{
+		ProtocolVersion: uint32(version), NetworkID: params.MainnetChainConfig.ChainID.Uint64(),
+		TD: big.NewInt(1213950605), Head: genesis, Genesis: genesis,
+		ForkID: forkid.NewID(params.MainnetChainConfig, genesis, 0, 0),
+	}
 	// eth is the only advertised subprotocol, starting at devp2p offset 0x10.
 	if err = writePacket(conn, 0x10, &ours); err != nil {
 		return forkid.ID{}, err

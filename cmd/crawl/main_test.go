@@ -40,3 +40,39 @@ func TestPublicEndpoint(t *testing.T) {
 		t.Fatal("public IPv4 rejected")
 	}
 }
+
+func TestManifestOnlyBumpsForChangedMembership(t *testing.T) {
+	var list manifest
+	if err := read("../../nodes.json", &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Nodes) < 2 {
+		t.Fatal("missing seeds")
+	}
+	a, b := list.Nodes[0], list.Nodes[1]
+	list = manifest{Sequence: 10, Nodes: []string{b, a}}
+	nodes := make(map[string]*enode.Node)
+	for _, record := range list.Nodes {
+		n, err := enode.Parse(enode.ValidSchemes, record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		nodes[n.ID().String()] = n
+	}
+	list.apply(nodes)
+	if list.Sequence != 10 || list.Nodes[0] != b {
+		t.Fatal("reordered unchanged ENRs or bumped sequence")
+	}
+	for id := range nodes {
+		delete(nodes, id)
+		break
+	}
+	list.apply(nodes)
+	if list.Sequence != 11 || len(list.Nodes) != 1 {
+		t.Fatal("removal did not bump sequence")
+	}
+	list.apply(nodes)
+	if list.Sequence != 11 {
+		t.Fatal("retry bumped sequence")
+	}
+}

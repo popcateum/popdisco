@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
+
 	"time"
 
 	"github.com/popcateum/go-popcateum/core/forkid"
@@ -24,6 +24,32 @@ import (
 type manifest struct {
 	Sequence uint64   `json:"sequence"`
 	Nodes    []string `json:"nodes"`
+}
+
+// Reordering nodes in Git does not change the DNS tree. Keep the old sequence
+// and ordering unless the set of signed records actually changed.
+func (m *manifest) apply(nodes map[string]*enode.Node) {
+	original := make(map[string]bool, len(m.Nodes))
+	for _, record := range m.Nodes {
+		original[record] = true
+	}
+	changed := len(nodes) != len(m.Nodes)
+	ids := make([]string, 0, len(nodes))
+	for id, n := range nodes {
+		ids = append(ids, id)
+		if !original[n.String()] {
+			changed = true
+		}
+	}
+	if !changed {
+		return
+	}
+	sort.Strings(ids)
+	m.Sequence++
+	m.Nodes = make([]string, 0, len(ids))
+	for _, id := range ids {
+		m.Nodes = append(m.Nodes, nodes[id].String())
+	}
 }
 
 func read(file string, dst interface{}) error {
@@ -65,7 +91,7 @@ func verified(ctx context.Context, d *discover.UDPv4, n *enode.Node, key *ecdsa.
 			return nil, forkid.ID{}, errors.New("advertised UDP endpoint returned a different record")
 		}
 	}
-	if got.Seq() < n.Seq() {
+	if got.Seq() < n.Seq() || (len(n.Record().Signature()) > 0 && n.Seq() == got.Seq() && got.String() != n.String()) {
 		return nil, forkid.ID{}, errors.New("stale ENR sequence")
 	}
 	fork, err := checkPeer(ctx, got, key)
@@ -228,19 +254,7 @@ func crawl(duration time.Duration, out string) error {
 	}
 	close(done)
 	it.Close()
-	ids := make([]string, 0, len(nodes))
-	for id := range nodes {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	records := make([]string, 0, len(ids))
-	for _, id := range ids {
-		records = append(records, nodes[id].String())
-	}
-	if strings.Join(records, "\n") != strings.Join(current.Nodes, "\n") {
-		current.Sequence++
-		current.Nodes = records
-	}
+	current.apply(nodes)
 	if err := os.MkdirAll(out, 0755); err != nil {
 		return err
 	}
@@ -250,7 +264,7 @@ func crawl(duration time.Duration, out string) error {
 	if err := save(out, "crawl-state.json", misses); err != nil {
 		return err
 	}
-	log.Printf("verified seeds %d/%d; considered %d IDs; published candidates %d; sequence %d", liveSeeds, len(seeds), len(attempts), len(records), current.Sequence)
+	log.Printf("verified seeds %d/%d; considered %d IDs; published candidates %d; sequence %d", liveSeeds, len(seeds), len(attempts), len(current.Nodes), current.Sequence)
 	return nil
 }
 
