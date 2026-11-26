@@ -1,0 +1,47 @@
+name: Popdisco
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths: [nodes.json, tree-url.txt, main.go, go.mod, go.sum, publish.py, .github/workflows/discovery.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+      - run: go run -mod=readonly . -mode check
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    concurrency:
+      group: popdisco-dns
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+      - run: go build -mod=readonly -o "$RUNNER_TEMP/tree" .
+      - name: Sign and verify the complete tree
+        env:
+          POPDISCO_SIGNING_KEY: ${{ secrets.POPDISCO_SIGNING_KEY }}
+        run: '"$RUNNER_TEMP/tree" -mode sign > "$RUNNER_TEMP/records.json"'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-dns-records
+          path: ${{ runner.temp }}/records.json
+      - name: Publish Cloudflare records
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 publish.py "$RUNNER_TEMP/records.json"
