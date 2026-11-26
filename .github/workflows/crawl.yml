@@ -1,0 +1,79 @@
+name: Crawl public peers
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      trial:
+        description: 'Probe for 45 seconds without updating GitHub or DNS'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: popdisco-crawler
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+      - run: go test -mod=readonly ./cmd/crawl
+      - name: Discover and verify peers
+        env:
+          WINDOW: ${{ inputs.trial && '45s' || '5m' }}
+        run: go run -mod=readonly ./cmd/crawl -duration "$WINDOW" -out "$RUNNER_TEMP/result"
+      - name: Compare with the current DNS list
+        id: check
+        run: |
+          if ! cmp -s nodes.json "$RUNNER_TEMP/result/nodes.json" || ! go run -mod=readonly . -mode live; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crawler-result
+          path: ${{ runner.temp }}/result/
+          retention-days: 7
+          overwrite: true
+
+  record:
+    needs: crawl
+    if: ${{ !inputs.trial }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: crawler-result
+          path: ${{ runner.temp }}/result
+      - name: Record accepted ENRs and failure history
+        run: |
+          cp "$RUNNER_TEMP/result/nodes.json" "$RUNNER_TEMP/result/crawl-state.json" .
+          git add -- nodes.json crawl-state.json
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'discovery: update verified public peers'
+            git push origin HEAD:main
+          fi
+
+  publish:
+    needs: [crawl, record]
+    if: needs.crawl.outputs.publish == 'true'
+    uses: ./.github/workflows/discovery.yml
+    secrets:
+      POPDISCO_SIGNING_KEY: ${{ secrets.POPDISCO_SIGNING_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

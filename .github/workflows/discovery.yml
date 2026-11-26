@@ -5,6 +5,12 @@ on:
     branches: [main]
     paths: [nodes.json, tree-url.txt, main.go, go.mod, go.sum, publish.py, .github/workflows/discovery.yml]
   workflow_dispatch:
+  workflow_call:
+    secrets:
+      POPDISCO_SIGNING_KEY:
+        required: true
+      CLOUDFLARE_API_TOKEN:
+        required: true
 
 permissions:
   contents: read
