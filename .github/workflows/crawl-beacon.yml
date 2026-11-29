@@ -1,0 +1,23 @@
+name: Crawl public beacon peers
+on:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+    inputs:
+      trial:
+        description: 'Probe for 45 seconds without updating GitHub or DNS'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  beacon:
+    uses: ./.github/workflows/crawl.yml
+    with:
+      network: beacon
+      trial: ${{ inputs.trial || false }}
+    secrets:
+      POPDISCO_SIGNING_KEY: ${{ secrets.BEACON_DISCO_SIGNING_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

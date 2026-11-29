@@ -9,11 +9,29 @@ on:
         type: boolean
         default: false
 
+  workflow_call:
+    inputs:
+      network:
+        type: string
+        required: true
+      trial:
+        type: boolean
+        default: false
+    secrets:
+      POPDISCO_SIGNING_KEY:
+        required: true
+      CLOUDFLARE_API_TOKEN:
+        required: true
+
 permissions:
   contents: read
 concurrency:
-  group: popdisco-crawler
+  group: popdisco-crawler-${{ inputs.network || 'execution' }}
   cancel-in-progress: false
+
+env:
+  TREE: ${{ inputs.network || 'execution' }}
+  LIST_DIR: ${{ inputs.network == 'beacon' && 'beacon' || '.' }}
 
 jobs:
   crawl:
@@ -33,11 +51,11 @@ jobs:
       - name: Discover and verify peers
         env:
           WINDOW: ${{ inputs.trial && '45s' || '5m' }}
-        run: go run -mod=readonly ./cmd/crawl -duration "$WINDOW" -out "$RUNNER_TEMP/result"
+        run: go run -mod=readonly ./cmd/crawl -network "$TREE" -duration "$WINDOW" -out "$RUNNER_TEMP/result"
       - name: Compare with the current DNS list
         id: check
         run: |
-          if ! cmp -s nodes.json "$RUNNER_TEMP/result/nodes.json" || ! go run -mod=readonly . -mode live; then
+          if ! cmp -s "$LIST_DIR/nodes.json" "$RUNNER_TEMP/result/nodes.json" || ! go run -mod=readonly . -network "$TREE" -mode live; then
             echo 'publish=true' >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/upload-artifact@v4
@@ -61,12 +79,13 @@ jobs:
           path: ${{ runner.temp }}/result
       - name: Record accepted ENRs and failure history
         run: |
-          cp "$RUNNER_TEMP/result/nodes.json" "$RUNNER_TEMP/result/crawl-state.json" .
-          git add -- nodes.json crawl-state.json
+          cp "$RUNNER_TEMP/result/nodes.json" "$RUNNER_TEMP/result/crawl-state.json" "$LIST_DIR/"
+          git add -- "$LIST_DIR/nodes.json" "$LIST_DIR/crawl-state.json"
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m 'discovery: update verified public peers'
+            git commit -m "discovery: update verified public $TREE peers"
+            git pull --rebase origin main
             git push origin HEAD:main
           fi
 
@@ -74,6 +93,8 @@ jobs:
     needs: [crawl, record]
     if: needs.crawl.outputs.publish == 'true'
     uses: ./.github/workflows/discovery.yml
+    with:
+      network: ${{ inputs.network || 'execution' }}
     secrets:
       POPDISCO_SIGNING_KEY: ${{ secrets.POPDISCO_SIGNING_KEY }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

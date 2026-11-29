@@ -35,3 +35,21 @@ devp2p dns sync "$(cat tree-url.txt)" /tmp/popdisco-tree
 ```
 
 `go run . -mode live` checks the public DNS sequence and every ENR against the current checkout. Allow for cached TXT records after a change. An older Maine Coon binary can use the same list with `gpop --discovery.dns "$(cat tree-url.txt)"`. Updated clients enable the list automatically in mainnet full and snap sync modes.
+
+## Beacon discovery
+
+Poprysm reads the separately signed tree at `beacon.popdisco.popcateum.org`. The [public key and domain](beacon/tree-url.txt), [published ENRs](beacon/nodes.json) and [operator seed ENRs](beacon/seeds.json) are independent of the execution tree. The beacon publisher uses the repository secret `BEACON_DISCO_SIGNING_KEY`. Back up the corresponding private key offline.
+
+The [beacon crawler](.github/workflows/crawl-beacon.yml) runs hourly at minute 37 UTC. It starts from both operator seeds and the previous publication, walks discv5, requests a signed ENR from the advertised UDP endpoint, authenticates the corresponding libp2p identity over TCP and checks a beacon Status v1 exchange. The signed ENR and Status must both match the current fork digest derived from Popcateum's deposit-driven genesis and fork schedule. Update the crawler's fork schedule and Status protocol when upgrading the consensus network.
+
+A reachable community peer can supply the next generation of peers even if every operator seed has gone offline. A repeated failure at least 24 hours after the first failure retires a published record when another peer passes verification. If all checks fail the crawler preserves the last publication. If all published addresses and all configured seeds permanently disappear, add a new verified public seed to restore contact.
+
+Run a local read-only trial from the repository root:
+
+```sh
+go test ./cmd/crawl
+go run ./cmd/crawl -network beacon -duration 45s -out dist/beacon-trial
+go run . -network beacon -mode live
+```
+
+To bootstrap from a replacement operator, add its signed public beacon ENR to `beacon/seeds.json` and run **Crawl public beacon peers**. Downloading or syncing a full chain and possessing validator keys are unnecessary for this crawler.

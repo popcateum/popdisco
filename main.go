@@ -8,14 +8,16 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/popcateum/go-popcateum/crypto"
 	"github.com/popcateum/go-popcateum/p2p/dnsdisc"
 	"github.com/popcateum/go-popcateum/p2p/enode"
+	"github.com/popcateum/go-popcateum/p2p/enr"
 )
 
-const domain = "popdisco.popcateum.org"
+const executionDomain = "popdisco.popcateum.org"
 
 type records map[string]string
 
@@ -27,8 +29,16 @@ func (r records) LookupTXT(_ context.Context, name string) ([]string, error) {
 	return []string{value}, nil
 }
 
-func run(mode string) error {
-	raw, err := os.ReadFile("nodes.json")
+func run(mode, network string) error {
+	domain, directory := executionDomain, "."
+	switch network {
+	case "execution":
+	case "beacon":
+		domain, directory = "beacon."+executionDomain, "beacon"
+	default:
+		return fmt.Errorf("unknown discovery network %q", network)
+	}
+	raw, err := os.ReadFile(filepath.Join(directory, "nodes.json"))
 	if err != nil {
 		return err
 	}
@@ -52,6 +62,12 @@ func run(mode string) error {
 		if !strings.HasPrefix(record, "enr:") || !n.IP().IsGlobalUnicast() || n.IP().IsPrivate() || n.TCP() == 0 || n.UDP() == 0 {
 			return fmt.Errorf("node %v must have a signed ENR and public TCP and UDP endpoints", n.ID())
 		}
+		if network == "beacon" {
+			var eth2 []byte
+			if err := n.Load(enr.WithEntry("eth2", &eth2)); err != nil || len(eth2) != 16 {
+				return fmt.Errorf("missing beacon fork data for %s", n.ID())
+			}
+		}
 		if _, found := expected[n.ID()]; found {
 			return fmt.Errorf("duplicate node ID %v", n.ID())
 		}
@@ -62,7 +78,7 @@ func run(mode string) error {
 	if err != nil {
 		return err
 	}
-	pin, err := os.ReadFile("tree-url.txt")
+	pin, err := os.ReadFile(filepath.Join(directory, "tree-url.txt"))
 	if err != nil {
 		return err
 	}
@@ -116,8 +132,9 @@ func run(mode string) error {
 
 func main() {
 	mode := flag.String("mode", "check", "check, sign, or live")
+	network := flag.String("network", "execution", "execution or beacon discovery tree")
 	flag.Parse()
-	if err := run(*mode); err != nil {
+	if err := run(*mode, *network); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

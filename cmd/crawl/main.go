@@ -271,8 +271,18 @@ func crawl(duration time.Duration, out string) error {
 func main() {
 	duration := flag.Duration("duration", 5*time.Minute, "discovery window")
 	out := flag.String("out", "dist/crawl", "output directory")
+	network := flag.String("network", "execution", "execution or beacon network")
 	flag.Parse()
-	if err := crawl(*duration, *out); err != nil {
+	var err error
+	switch *network {
+	case "execution":
+		err = crawl(*duration, *out)
+	case "beacon":
+		err = crawlBeacon(*duration, *out)
+	default:
+		log.Fatalf("unknown network %q", *network)
+	}
+	if err != nil {
 		log.Fatal(err)
 	}
 }

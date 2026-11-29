@@ -6,6 +6,10 @@ on:
     paths: [nodes.json, tree-url.txt, main.go, go.mod, go.sum, publish.py, .github/workflows/discovery.yml]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      network:
+        type: string
+        default: execution
     secrets:
       POPDISCO_SIGNING_KEY:
         required: true
@@ -15,6 +19,9 @@ on:
 permissions:
   contents: read
 
+env:
+  TREE: ${{ inputs.network || 'execution' }}
+
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -23,13 +30,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.20.14'
-      - run: go run -mod=readonly . -mode check
+      - run: go run -mod=readonly . -network "$TREE" -mode check
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
     concurrency:
-      group: popdisco-dns
+      group: popdisco-dns-${{ inputs.network || 'execution' }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -42,12 +49,12 @@ jobs:
       - name: Sign and verify the complete tree
         env:
           POPDISCO_SIGNING_KEY: ${{ secrets.POPDISCO_SIGNING_KEY }}
-        run: '"$RUNNER_TEMP/tree" -mode sign > "$RUNNER_TEMP/records.json"'
+        run: '"$RUNNER_TEMP/tree" -network "$TREE" -mode sign > "$RUNNER_TEMP/records.json"'
       - uses: actions/upload-artifact@v4
         with:
-          name: signed-dns-records
+          name: signed-dns-records-${{ env.TREE }}
           path: ${{ runner.temp }}/records.json
       - name: Publish Cloudflare records
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: python3 publish.py "$RUNNER_TEMP/records.json"
+        run: python3 publish.py "$RUNNER_TEMP/records.json" "$TREE"

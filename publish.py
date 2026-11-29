@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 
 ZONE = "popcateum.org"
-ROOT = "popdisco." + ZONE
+ROOTS = {"execution": "popdisco." + ZONE, "beacon": "beacon.popdisco." + ZONE}
 
 
 def api(path, method="GET", body=None):
@@ -45,7 +45,8 @@ def sequence(root):
     return int(match[1])
 
 
-def publish(records):
+def publish(records, network="execution"):
+    root_name = ROOTS[network]
     zones = api("/zones?" + urlencode({"name": ZONE}))
     if len(zones) != 1 or zones[0]["name"] != ZONE:
         raise SystemExit(f"No access to {ZONE}")
@@ -64,29 +65,29 @@ def publish(records):
         matches = list(get_txt(name))
         if len(matches) > 1:
             raise SystemExit(f"Multiple discovery TXT records at {name}")
-        body = {"type": "TXT", "name": name, "content": quoted(value), "ttl": 300 if name == ROOT else 86400}
+        body = {"type": "TXT", "name": name, "content": quoted(value), "ttl": 300 if name == root_name else 86400}
         if not matches:
             api(endpoint, "POST", body)
             return
         record_id, old = matches[0]
         if old == value:
             return
-        if name != ROOT or sequence(old) >= sequence(value):
+        if name != root_name or sequence(old) >= sequence(value):
             raise SystemExit(f"Refusing to overwrite a conflicting or newer record at {name}")
         api(f"{endpoint}/{record_id}", "PATCH", body)
 
-    root = records[ROOT]
+    root = records[root_name]
     for name, value in records.items():
-        if name == ROOT:
+        if name == root_name:
             continue
-        if not re.fullmatch(r"[a-z2-7]{26}\." + re.escape(ROOT), name):
+        if not re.fullmatch(r"[a-z2-7]{26}\." + re.escape(root_name), name):
             raise SystemExit(f"Unexpected tree entry name: {name}")
         put(name, value)
     # Cached older roots remain resolvable because their immutable children are retained.
-    put(ROOT, root)
-    print(f"Published sequence {sequence(root)} with {len(records)} TXT records at {ROOT}")
+    put(root_name, root)
+    print(f"Published sequence {sequence(root)} with {len(records)} TXT records at {root_name}")
 
 
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf-8") as src:
-        publish(json.load(src))
+        publish(json.load(src), sys.argv[2] if len(sys.argv) > 2 else "execution")
