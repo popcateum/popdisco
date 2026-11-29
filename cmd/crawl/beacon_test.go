@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -104,5 +105,36 @@ func TestBeaconForkScheduleAndStatus(t *testing.T) {
 		if err := exchangeStatus(rw, want); (err == nil) != correct {
 			t.Fatalf("correct=%v err=%v", correct, err)
 		}
+	}
+}
+
+func TestBeaconCrawlerKeyPersistence(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BEACON_CRAWLER_KEY", "")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("AppData", home)
+	first, err := beaconCrawlerKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := beaconCrawlerKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !first.Equal(again) {
+		t.Fatal("local peer identity changed")
+	}
+	hosted, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BEACON_CRAWLER_KEY", hex.EncodeToString(crypto.FromECDSA(hosted)))
+	loaded, err := beaconCrawlerKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.Equal(hosted) {
+		t.Fatal("workflow identity was not used")
 	}
 }

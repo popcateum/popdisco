@@ -40,6 +40,8 @@ devp2p dns sync "$(cat tree-url.txt)" /tmp/popdisco-tree
 
 Poprysm reads the separately signed tree at `beacon.popdisco.popcateum.org`. The [public key and domain](beacon/tree-url.txt), [published ENRs](beacon/nodes.json) and [operator seed ENRs](beacon/seeds.json) are independent of the execution tree. The beacon publisher uses the repository secret `BEACON_DISCO_SIGNING_KEY`. Back up the corresponding private key offline.
 
+The scheduled probe reuses a dedicated P2P identity from `BEACON_CRAWLER_KEY` so repeated probes from one IP retain the same peer ID. Local runs keep an owner-only key in the operating system configuration directory under `popdisco/beacon-crawler.key`. DNS signing and Cloudflare credentials are scoped to the separate publisher.
+
 The [beacon crawler](.github/workflows/crawl-beacon.yml) runs hourly at minute 37 UTC. It starts from both operator seeds and the previous publication, walks discv5, requests a signed ENR from the advertised UDP endpoint, authenticates the corresponding libp2p identity over TCP and checks a beacon Status v1 exchange. The signed ENR and Status must both match the current fork digest derived from Popcateum's deposit-driven genesis and fork schedule. Update the crawler's fork schedule and Status protocol when upgrading the consensus network.
 
 A reachable community peer can supply the next generation of peers even if every operator seed has gone offline. A repeated failure at least 24 hours after the first failure retires a published record when another peer passes verification. If all checks fail the crawler preserves the last publication. If all published addresses and all configured seeds permanently disappear, add a new verified public seed to restore contact.

@@ -18,6 +18,8 @@ on:
         type: boolean
         default: false
     secrets:
+      BEACON_CRAWLER_KEY:
+        required: false
       POPDISCO_SIGNING_KEY:
         required: true
       CLOUDFLARE_API_TOKEN:
@@ -50,6 +52,7 @@ jobs:
       - run: go test -mod=readonly ./cmd/crawl
       - name: Discover and verify peers
         env:
+          BEACON_CRAWLER_KEY: ${{ secrets.BEACON_CRAWLER_KEY }}
           WINDOW: ${{ inputs.trial && '45s' || '5m' }}
         run: go run -mod=readonly ./cmd/crawl -network "$TREE" -duration "$WINDOW" -out "$RUNNER_TEMP/result"
       - name: Compare with the current DNS list

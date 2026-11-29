@@ -19,5 +19,6 @@ jobs:
       network: beacon
       trial: ${{ inputs.trial || false }}
     secrets:
+      BEACON_CRAWLER_KEY: ${{ secrets.BEACON_CRAWLER_KEY }}
       POPDISCO_SIGNING_KEY: ${{ secrets.BEACON_DISCO_SIGNING_KEY }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

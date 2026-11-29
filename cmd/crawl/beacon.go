@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"log"
@@ -103,11 +102,11 @@ func crawlBeacon(duration time.Duration, out string) error {
 	if len(seeds) == 0 {
 		return errors.New("no previous beacon peers or operator seeds")
 	}
-	key, err := crypto.GenerateKey()
+	key, err := beaconCrawlerKey()
 	if err != nil {
 		return err
 	}
-	identity, _, err := p2pcrypto.GenerateEd25519Key(rand.Reader)
+	identity, err := p2pcrypto.UnmarshalSecp256k1PrivateKey(crypto.FromECDSA(key))
 	if err != nil {
 		return err
 	}
