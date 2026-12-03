@@ -4,9 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -26,31 +24,24 @@ import (
 	"github.com/popcateum/go-popcateum/p2p/enode"
 )
 
-// Poprysm mainnet genesis: the first 64 validators funded at EL block 8,938,624.
-const genesisValidatorsRoot = "4ac30c0a8a8e768aa9c1d22ce6cc750dccc5dd7e36d6914c98a72e2b6a93c6d8"
-const genesisTime int64 = 1795942338
-const secondsPerEpoch = 6 * 32
-const statusProtocol = "/eth2/beacon_chain/req/status/1/ssz_snappy"
-
-func beaconDigest(now time.Time) [4]byte {
-	var forkData [64]byte
-	copy(forkData[:], []byte{0x90, 0x9c, 0xa7, 0})
-	if now.Unix() >= genesisTime+2*secondsPerEpoch {
-		forkData[3] = 2
-	} else if now.Unix() >= genesisTime+secondsPerEpoch {
-		forkData[3] = 1
-	}
-	root, _ := hex.DecodeString(genesisValidatorsRoot)
-	copy(forkData[32:], root)
-	hash := sha256.Sum256(forkData[:])
-	return [4]byte{hash[0], hash[1], hash[2], hash[3]}
+type beaconStatusSpec struct {
+	protocol string
+	size     int
+	digest   [4]byte
 }
 
-// Status v1 is a fixed-size SSZ container. The request describes a fresh peer
-// with no finalized checkpoint. Responses carry a result byte, length and framed Snappy.
-func exchangeStatus(s io.ReadWriter, digest [4]byte) error {
-	var status [84]byte
-	copy(status[:], digest[:])
+func (f beaconFork) status() beaconStatusSpec {
+	if f >= fulu {
+		return beaconStatusSpec{"/eth2/beacon_chain/req/status/2/ssz_snappy", 92, f.digest()}
+	}
+	return beaconStatusSpec{"/eth2/beacon_chain/req/status/1/ssz_snappy", 84, f.digest()}
+}
+
+// An empty history advertises a fresh peer on this network. Status v2 appends
+// earliest_available_slot after head_slot.
+func exchangeStatus(s io.ReadWriter, spec beaconStatusSpec) error {
+	status := make([]byte, spec.size)
+	copy(status, spec.digest[:])
 	if _, err := s.Write([]byte{byte(len(status))}); err != nil {
 		return err
 	}
@@ -69,23 +60,26 @@ func exchangeStatus(s io.ReadWriter, digest [4]byte) error {
 	if code != 0 {
 		return fmt.Errorf("Status rejected with code %d", code)
 	}
-	size, err := binary.ReadUvarint(r)
+	responseSize, err := binary.ReadUvarint(r)
 	if err != nil {
 		return err
 	}
-	if size != uint64(len(status)) {
-		return fmt.Errorf("invalid Status length %d", size)
+	if responseSize != uint64(len(status)) {
+		return fmt.Errorf("invalid Status length %d", responseSize)
 	}
 	if _, err := io.ReadFull(snappy.NewReader(r), status[:]); err != nil {
 		return err
 	}
-	if !bytes.Equal(status[:4], digest[:]) {
-		return errors.New("wrong beacon Status fork digest")
+	if !bytes.Equal(status[:4], spec.digest[:]) {
+		return fmt.Errorf("Status fork %x, expected Popcateum fork %x", status[:4], spec.digest)
+	}
+	if spec.size == 92 && binary.LittleEndian.Uint64(status[84:92]) > binary.LittleEndian.Uint64(status[76:84]) {
+		return errors.New("peer earliest available slot exceeds head slot")
 	}
 	return nil
 }
 
-func verifyBeaconTCP(ctx context.Context, n *enode.Node, t *noise.Transport, digest [4]byte) error {
+func verifyBeaconTCP(ctx context.Context, n *enode.Node, t *noise.Transport, spec beaconStatusSpec) error {
 	pub, err := crypto.UnmarshalSecp256k1PublicKey(ethcrypto.CompressPubkey(n.Pubkey()))
 	if err != nil {
 		return err
@@ -135,8 +129,8 @@ func verifyBeaconTCP(ctx context.Context, n *enode.Node, t *noise.Transport, dig
 	if err := stream.SetDeadline(deadline); err != nil {
 		return err
 	}
-	if err := ms.SelectProtoOrFail(statusProtocol, stream); err != nil {
+	if err := ms.SelectProtoOrFail(spec.protocol, stream); err != nil {
 		return fmt.Errorf("negotiate beacon Status: %w", err)
 	}
-	return exchangeStatus(stream, digest)
+	return exchangeStatus(stream, spec)
 }

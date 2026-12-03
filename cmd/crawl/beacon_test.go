@@ -81,29 +81,66 @@ func TestBeaconForkScheduleAndStatus(t *testing.T) {
 		offset int64
 		want   string
 	}{{-1, "929c6662"}, {191, "929c6662"}, {192, "038a83d5"}, {383, "038a83d5"}, {384, "346647f2"}} {
-		if got := fmt.Sprintf("%x", beaconDigest(time.Unix(genesisTime+tc.offset, 0))); got != tc.want {
+		if got := fmt.Sprintf("%x", activeFork(time.Unix(genesisTime+tc.offset, 0)).digest()); got != tc.want {
 			t.Fatalf("offset %d: %s", tc.offset, got)
 		}
 	}
-	want := beaconDigest(time.Unix(genesisTime, 0))
-	for _, correct := range []bool{true, false} {
-		var msg [84]byte
-		copy(msg[:], want[:])
-		if !correct {
-			msg[0] ^= 1
+	for _, tc := range []struct {
+		epoch  int64
+		fork   beaconFork
+		digest string
+	}{
+		{1500, capella, "2246df4e"}, {1510, deneb, "ae65dfc9"}, {1520, electra, "a045a376"}, {1530, fulu, "c37f7359"},
+	} {
+		at := time.Unix(genesisTime+tc.epoch*secondsPerEpoch, 0)
+		if activeFork(at.Add(-time.Second)) != tc.fork-1 || activeFork(at) != tc.fork ||
+			fmt.Sprintf("%x", tc.fork.digest()) != tc.digest {
+			t.Fatalf("wrong boundary at epoch %d", tc.epoch)
 		}
-		var response bytes.Buffer
-		response.Write([]byte{0, 84})
-		w := snappy.NewBufferedWriter(&response)
-		if _, err := w.Write(msg[:]); err != nil {
-			t.Fatal(err)
+	}
+	for _, f := range []beaconFork{bellatrix, capella, deneb, electra, fulu} {
+		spec := f.status()
+		path, size := spec.protocol, spec.size
+		wantPath, wantSize := "/eth2/beacon_chain/req/status/1/ssz_snappy", 84
+		if f == fulu {
+			wantPath, wantSize = "/eth2/beacon_chain/req/status/2/ssz_snappy", 92
 		}
-		if err := w.Close(); err != nil {
-			t.Fatal(err)
+		if path != wantPath || size != wantSize {
+			t.Fatalf("fork %d: status %s (%d)", f, path, size)
 		}
-		rw := &statusExchange{Reader: bytes.NewReader(response.Bytes())}
-		if err := exchangeStatus(rw, want); (err == nil) != correct {
-			t.Fatalf("correct=%v err=%v", correct, err)
+		for _, tc := range []struct {
+			name        string
+			length      int
+			wrongDigest bool
+			badRange    bool
+			valid       bool
+		}{
+			{"valid", size, false, false, true}, {"different fork", size, true, false, false}, {"truncated", size - 1, false, false, false}, {"extra byte", size + 1, false, false, false}, {"unavailable head", size, false, true, f != fulu},
+		} {
+			t.Run(fmt.Sprintf("%d/%s", f, tc.name), func(t *testing.T) {
+				msg := make([]byte, tc.length)
+				digest := f.digest()
+				copy(msg, digest[:])
+				if tc.wrongDigest {
+					msg[0] ^= 1
+				}
+				if tc.badRange && f == fulu {
+					msg[84] = 1
+				}
+				var response bytes.Buffer
+				response.Write([]byte{0, byte(tc.length)})
+				w := snappy.NewBufferedWriter(&response)
+				if _, err := w.Write(msg); err != nil {
+					t.Fatal(err)
+				}
+				if err := w.Close(); err != nil {
+					t.Fatal(err)
+				}
+				rw := &statusExchange{Reader: bytes.NewReader(response.Bytes())}
+				if err := exchangeStatus(rw, spec); (err == nil) != tc.valid {
+					t.Fatalf("err %v, want valid %t", err, tc.valid)
+				}
+			})
 		}
 	}
 }

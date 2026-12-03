@@ -39,11 +39,14 @@ func verifyBeacon(ctx context.Context, d *discover.UDPv5, t *noise.Transport, n 
 		}
 	}
 	var fork []byte
-	digest := beaconDigest(time.Now())
-	if err := got.Load(enr.WithEntry("eth2", &fork)); err != nil || len(fork) != 16 || !bytes.Equal(fork[:4], digest[:]) {
-		return nil, errors.New("ENR does not advertise the current Popcateum fork")
+	spec := activeFork(time.Now()).status()
+	if err := got.Load(enr.WithEntry("eth2", &fork)); err != nil || len(fork) != 16 {
+		return nil, errors.New("missing or invalid beacon ENR eth2 field")
 	}
-	if err := verifyBeaconTCP(ctx, got, t, digest); err != nil {
+	if !bytes.Equal(fork[:4], spec.digest[:]) {
+		return nil, fmt.Errorf("ENR fork %x, expected Popcateum fork %x", fork[:4], spec.digest)
+	}
+	if err := verifyBeaconTCP(ctx, got, t, spec); err != nil {
 		return nil, err
 	}
 	return got, nil
@@ -178,7 +181,7 @@ func collectBeaconPeers(ctx context.Context, candidates, nodes map[string]*enode
 		}
 		live++
 		updateMembership(nodes, misses, id, got, now)
-		log.Printf("verified public beacon %s at %s (discv5 + authenticated Status)", id, got.IP())
+		log.Printf("verified public beacon %s at %s (discv5 + authenticated Status)", id, net.JoinHostPort(got.IP().String(), fmt.Sprint(got.TCP())))
 	}
 	for _, n := range candidates {
 		check(n)
