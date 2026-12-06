@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.20.14'
+          go-version-file: go.mod
       - run: go run -mod=readonly . -network "$TREE" -mode check
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -44,7 +44,7 @@ jobs:
           ref: main
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.20.14'
+          go-version-file: go.mod
       - run: go build -mod=readonly -o "$RUNNER_TEMP/tree" .
       - name: Sign and verify the complete tree
         env:

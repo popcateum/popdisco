@@ -5,8 +5,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/popcateum/go-popcateum/core/forkid"
 	"github.com/popcateum/go-popcateum/p2p/enode"
 )
+
+func TestExecutionSeedForkAfterOsaka(t *testing.T) {
+	// Both execution seeds advertise this fork after Popcateum's Osaka activation.
+	osaka := forkid.ID{Hash: [4]byte{0x64, 0x17, 0xab, 0x97}}
+	if err := executionForkFilter(osaka); err != nil {
+		t.Fatalf("Popcateum Osaka seed rejected: %v", err)
+	}
+	unknown := forkid.ID{Hash: [4]byte{0xde, 0xad, 0xbe, 0xef}}
+	if err := executionForkFilter(unknown); err == nil {
+		t.Fatal("accepted an unknown fork")
+	}
+}
 
 func TestRemovalNeedsRepeatedFailureAndRecoveryResetsIt(t *testing.T) {
 	n := new(enode.Node)

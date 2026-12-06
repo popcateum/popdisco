@@ -34,7 +34,7 @@ func verifyBeacon(ctx context.Context, d *discover.UDPv5, t *noise.Transport, n 
 		return nil, errors.New("invalid or stale signed beacon ENR")
 	}
 	if !got.IP().Equal(n.IP()) || got.UDP() != n.UDP() {
-		if err := d.Ping(got); err != nil {
+		if _, err := d.Ping(got); err != nil {
 			return nil, fmt.Errorf("advertised UDP endpoint: %w", err)
 		}
 	}

@@ -6,10 +6,10 @@ import (
 	"crypto/ecdsa"
 	"errors"
 	"fmt"
-	"math/big"
 	"net"
 	"time"
 
+	"github.com/popcateum/go-popcateum/core"
 	"github.com/popcateum/go-popcateum/core/forkid"
 	"github.com/popcateum/go-popcateum/crypto"
 	"github.com/popcateum/go-popcateum/eth/protocols/eth"
@@ -31,6 +31,11 @@ type hello struct {
 	ID         []byte
 	Rest       []rlp.RawValue `rlp:"tail"`
 }
+
+var (
+	executionGenesis    = core.DefaultPopcateumGenesisBlock().ToBlock()
+	executionForkFilter = forkid.NewStaticFilter(params.PopcateumChainConfig, executionGenesis)
+)
 
 func publicIP(ip net.IP) bool {
 	if !ip.IsGlobalUnicast() || netutil.IsLAN(ip) || netutil.IsSpecialNetwork(ip) {
@@ -69,8 +74,8 @@ func checkPeer(ctx context.Context, n *enode.Node, key *ecdsa.PrivateKey) (forki
 	if err != nil {
 		return forkid.ID{}, errors.New("missing eth fork ID")
 	}
-	if err := forkid.NewStaticFilter(params.MainnetChainConfig, params.MainnetGenesisHash)(entry.Fork); err != nil {
-		return forkid.ID{}, err
+	if err := executionForkFilter(entry.Fork); err != nil {
+		return forkid.ID{}, fmt.Errorf("Popcateum fork %x (next %d): %w", entry.Fork.Hash, entry.Fork.Next, err)
 	}
 	if !publicIP(n.IP()) || n.TCP() == 0 {
 		return forkid.ID{}, errors.New("no public TCP endpoint")
@@ -117,11 +122,11 @@ func checkPeer(ctx context.Context, n *enode.Node, key *ecdsa.PrivateKey) (forki
 	}
 	conn.SetSnappy(remote.Version >= 5)
 	// The crawler has no chain database and advertises only Popcateum genesis.
-	genesis := params.MainnetGenesisHash
+	genesis := executionGenesis.Hash()
 	ours := eth.StatusPacket{
-		ProtocolVersion: uint32(version), NetworkID: params.MainnetChainConfig.ChainID.Uint64(),
-		TD: big.NewInt(1213950605), Head: genesis, Genesis: genesis,
-		ForkID: forkid.NewID(params.MainnetChainConfig, genesis, 0, 0),
+		ProtocolVersion: uint32(version), NetworkID: params.PopcateumChainConfig.ChainID.Uint64(),
+		Genesis: genesis, LatestBlockHash: genesis,
+		ForkID: forkid.NewID(params.PopcateumChainConfig, executionGenesis, 0, executionGenesis.Time()),
 	}
 	// eth is the only advertised subprotocol, starting at devp2p offset 0x10.
 	if err = writePacket(conn, 0x10, &ours); err != nil {
@@ -133,6 +138,10 @@ func checkPeer(ctx context.Context, n *enode.Node, key *ecdsa.PrivateKey) (forki
 	}
 	if status.ProtocolVersion != ours.ProtocolVersion || status.NetworkID != ours.NetworkID || status.Genesis != genesis || status.ForkID != entry.Fork {
 		return forkid.ID{}, errors.New("eth Status differs from Popcateum network, genesis, negotiated version or signed fork ID")
+	}
+	blockRange := eth.BlockRangeUpdatePacket{EarliestBlock: status.EarliestBlock, LatestBlock: status.LatestBlock, LatestBlockHash: status.LatestBlockHash}
+	if err := blockRange.Validate(); err != nil {
+		return forkid.ID{}, fmt.Errorf("invalid peer block range: %w", err)
 	}
 	return entry.Fork, nil
 }
