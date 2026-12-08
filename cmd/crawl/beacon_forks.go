@@ -22,13 +22,28 @@ const (
 	deneb
 	electra
 	fulu
+	popping
 )
 
-var forkEpochs = [...]int64{phase0: 0, altair: 1, bellatrix: 2, capella: 1500, deneb: 1510, electra: 1520, fulu: 1530}
+// Mainnet fork versions share the prefix 0x909ca7. Popping uses suffix 09;
+// suffixes 07 and 08 are reserved for Gloas and Heze.
+var forkSchedule = [...]struct {
+	epoch  int64
+	suffix byte
+}{
+	phase0:    {0, 0x00},
+	altair:    {1, 0x01},
+	bellatrix: {2, 0x02},
+	capella:   {1500, 0x03},
+	deneb:     {1510, 0x04},
+	electra:   {1520, 0x05},
+	fulu:      {1530, 0x06},
+	popping:   {4500, 0x09},
+}
 
 func activeFork(now time.Time) beaconFork {
-	for f := fulu; f > phase0; f-- {
-		if now.Unix() >= genesisTime+secondsPerEpoch*forkEpochs[f] {
+	for f := beaconFork(len(forkSchedule) - 1); f > phase0; f-- {
+		if now.Unix() >= genesisTime+secondsPerEpoch*forkSchedule[f].epoch {
 			return f
 		}
 	}
@@ -37,7 +52,7 @@ func activeFork(now time.Time) beaconFork {
 
 func (f beaconFork) digest() [4]byte {
 	var forkData [64]byte
-	copy(forkData[:], []byte{0x90, 0x9c, 0xa7, byte(f)})
+	copy(forkData[:], []byte{0x90, 0x9c, 0xa7, forkSchedule[f].suffix})
 	root, _ := hex.DecodeString(genesisValidatorsRoot)
 	copy(forkData[32:], root)
 	hash := sha256.Sum256(forkData[:])
@@ -47,7 +62,7 @@ func (f beaconFork) digest() [4]byte {
 		// EIP-7892 mixes the epoch of the last blob-limit change and its limit.
 		// Electra raised the maximum to 9. No BPO is scheduled after it.
 		var blobParams [16]byte
-		binary.LittleEndian.PutUint64(blobParams[:8], uint64(forkEpochs[electra]))
+		binary.LittleEndian.PutUint64(blobParams[:8], uint64(forkSchedule[electra].epoch))
 		binary.LittleEndian.PutUint64(blobParams[8:], 9)
 		mask := sha256.Sum256(blobParams[:])
 		for i := range digest {

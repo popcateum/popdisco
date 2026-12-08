@@ -91,6 +91,7 @@ func TestBeaconForkScheduleAndStatus(t *testing.T) {
 		digest string
 	}{
 		{1500, capella, "2246df4e"}, {1510, deneb, "ae65dfc9"}, {1520, electra, "a045a376"}, {1530, fulu, "c37f7359"},
+		{4500, popping, "bfe577b8"},
 	} {
 		at := time.Unix(genesisTime+tc.epoch*secondsPerEpoch, 0)
 		if activeFork(at.Add(-time.Second)) != tc.fork-1 || activeFork(at) != tc.fork ||
@@ -98,11 +99,11 @@ func TestBeaconForkScheduleAndStatus(t *testing.T) {
 			t.Fatalf("wrong boundary at epoch %d", tc.epoch)
 		}
 	}
-	for _, f := range []beaconFork{bellatrix, capella, deneb, electra, fulu} {
+	for _, f := range []beaconFork{bellatrix, capella, deneb, electra, fulu, popping} {
 		spec := f.status()
 		path, size := spec.protocol, spec.size
 		wantPath, wantSize := "/eth2/beacon_chain/req/status/1/ssz_snappy", 84
-		if f == fulu {
+		if f >= fulu {
 			wantPath, wantSize = "/eth2/beacon_chain/req/status/2/ssz_snappy", 92
 		}
 		if path != wantPath || size != wantSize {
@@ -115,16 +116,17 @@ func TestBeaconForkScheduleAndStatus(t *testing.T) {
 			badRange    bool
 			valid       bool
 		}{
-			{"valid", size, false, false, true}, {"different fork", size, true, false, false}, {"truncated", size - 1, false, false, false}, {"extra byte", size + 1, false, false, false}, {"unavailable head", size, false, true, f != fulu},
+			{"valid", size, false, false, true}, {"different fork", size, true, false, false}, {"truncated", size - 1, false, false, false}, {"extra byte", size + 1, false, false, false}, {"unavailable head", size, false, true, f < fulu},
 		} {
 			t.Run(fmt.Sprintf("%d/%s", f, tc.name), func(t *testing.T) {
 				msg := make([]byte, tc.length)
 				digest := f.digest()
 				copy(msg, digest[:])
 				if tc.wrongDigest {
-					msg[0] ^= 1
+					previous := (f - 1).digest()
+					copy(msg, previous[:])
 				}
-				if tc.badRange && f == fulu {
+				if tc.badRange && f >= fulu {
 					msg[84] = 1
 				}
 				var response bytes.Buffer
