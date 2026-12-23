@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -27,6 +28,35 @@ func (r records) LookupTXT(_ context.Context, name string) ([]string, error) {
 		return nil, fmt.Errorf("missing TXT record %s", name)
 	}
 	return []string{value}, nil
+}
+
+// unusedChildren checks the entire signed public tree against Cloudflare, even
+// when a quota error has left DNS behind nodes.json. Only content-addressed
+// children produced by this publisher can be considered for cleanup.
+func unusedChildren(domain string, live, cloud records) ([]string, error) {
+	if live[domain] == "" || len(live) < 2 {
+		return nil, errors.New("incomplete public tree")
+	}
+	active := make(map[string]bool, len(live))
+	for name, value := range live {
+		name = strings.ToLower(name)
+		if cloud[name] != value {
+			return nil, fmt.Errorf("public DNS and Cloudflare differ at %s", name)
+		}
+		active[name] = true
+	}
+	unused := []string{}
+	for name, value := range cloud {
+		if active[name] || !(strings.HasPrefix(value, "enr:") || strings.HasPrefix(value, "enrtree-branch:")) {
+			continue
+		}
+		hash := crypto.Keccak256([]byte(value))[:16]
+		label := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(hash)
+		if name == strings.ToLower(label)+"."+domain {
+			unused = append(unused, name)
+		}
+	}
+	return unused, nil
 }
 
 func run(mode, network string) error {
@@ -92,7 +122,7 @@ func run(mode, network string) error {
 	switch mode {
 	case "check":
 		return nil
-	case "live":
+	case "live", "unused":
 		// The default resolver follows the same path as gpop on this host.
 	case "sign":
 		key, err := crypto.HexToECDSA(strings.TrimSpace(os.Getenv("POPDISCO_SIGNING_KEY")))
@@ -115,6 +145,17 @@ func run(mode, network string) error {
 	if err != nil {
 		return err
 	}
+	if mode == "unused" {
+		var cloud records
+		if err := json.NewDecoder(os.Stdin).Decode(&cloud); err != nil {
+			return err
+		}
+		unused, err := unusedChildren(domain, got.ToTXT(domain), cloud)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(unused)
+	}
 	if got.Seq() != list.Sequence || len(got.Nodes()) != len(expected) {
 		return errors.New("resolved tree sequence or node count differs from nodes.json")
 	}
@@ -131,7 +172,7 @@ func run(mode, network string) error {
 }
 
 func main() {
-	mode := flag.String("mode", "check", "check, sign, or live")
+	mode := flag.String("mode", "check", "check, sign, live, or unused")
 	network := flag.String("network", "execution", "execution or beacon discovery tree")
 	flag.Parse()
 	if err := run(*mode, *network); err != nil {

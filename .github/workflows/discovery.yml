@@ -10,6 +10,9 @@ on:
       network:
         type: string
         default: execution
+      cleanup_only:
+        type: boolean
+        default: false
     secrets:
       POPDISCO_SIGNING_KEY:
         required: true
@@ -31,6 +34,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go run -mod=readonly . -network "$TREE" -mode check
+      - run: python3 -m unittest test_publish
+      - run: go test -mod=readonly .
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: validate
@@ -47,14 +52,23 @@ jobs:
           go-version-file: go.mod
       - run: go build -mod=readonly -o "$RUNNER_TEMP/tree" .
       - name: Sign and verify the complete tree
+        if: ${{ !inputs.cleanup_only }}
         env:
           POPDISCO_SIGNING_KEY: ${{ secrets.POPDISCO_SIGNING_KEY }}
         run: '"$RUNNER_TEMP/tree" -network "$TREE" -mode sign > "$RUNNER_TEMP/records.json"'
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.cleanup_only }}
         with:
           name: signed-dns-records-${{ env.TREE }}
           path: ${{ runner.temp }}/records.json
-      - name: Publish Cloudflare records
+      - name: Clean up and publish Cloudflare records
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: python3 publish.py "$RUNNER_TEMP/records.json" "$TREE"
+          CLEANUP_ONLY: ${{ inputs.cleanup_only }}
+        run: |
+          if [ "$CLEANUP_ONLY" = true ]; then
+            "$RUNNER_TEMP/tree" -network "$TREE" -mode live
+            python3 publish.py --cleanup-only "$TREE" --tree "$RUNNER_TEMP/tree"
+          else
+            python3 publish.py "$RUNNER_TEMP/records.json" "$TREE" --tree "$RUNNER_TEMP/tree"
+          fi

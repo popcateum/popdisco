@@ -94,10 +94,11 @@ jobs:
 
   publish:
     needs: [crawl, record]
-    if: needs.crawl.outputs.publish == 'true'
+    if: ${{ !inputs.trial }}
     uses: ./.github/workflows/discovery.yml
     with:
       network: ${{ inputs.network || 'execution' }}
+      cleanup_only: ${{ needs.crawl.outputs.publish != 'true' }}
     secrets:
       POPDISCO_SIGNING_KEY: ${{ secrets.POPDISCO_SIGNING_KEY }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

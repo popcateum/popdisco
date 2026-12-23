@@ -26,6 +26,16 @@ To change a permanent seed, edit its ID in `seeds.json` and include the correspo
 
 The workflow uses repository secrets `POPDISCO_SIGNING_KEY` (the dedicated secp256k1 tree key) and `CLOUDFLARE_API_TOKEN` (Zone Read and DNS Edit on `popcateum.org`). Keep a private backup of the signing key. Replacing it requires updating the URL trusted by clients. The workflow publishes only the Popdisco root and its content-addressed TXT children. A workflow dispatch on `main` retries publication.
 
+### Retiring old TXT records
+
+After each successful non-trial crawl, the publisher checks for unused records, even if the node list stayed the same. Execution and beacon use separate workflow locks and DNS names. Cleanup runs before uploads so a full Cloudflare zone can recover on a later retry.
+
+The Go client verifies the signed public tree, including both the ENR and link branches. Every live entry must match Cloudflare. If verification fails, the publisher skips deletion and can still upload missing records. Cleanup only considers direct TXT children whose names match the hash of an ENR or branch. It protects both the live tree and the incoming publication.
+
+On first observing an unused child, the publisher stores `popdisco:unused-since=<Unix seconds>` in its Cloudflare comment. It leaves operator comments alone. Reuse clears the timer. After at least 48 hours, a subsequent run rechecks the root and candidate before deleting the child. Existing records without a timer get the full grace period, even during a quota outage. A failed upload leaves the old root in place and does not reset unrelated timers.
+
+Run `python3 -m unittest test_publish` and `go test ./...` to test the cleanup rules without Cloudflare credentials.
+
 ## Verify discovery
 
 From a checkout of this repository, use the public URL to fetch the complete tree.
