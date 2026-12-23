@@ -91,7 +91,7 @@ func TestBeaconForkScheduleAndStatus(t *testing.T) {
 		digest string
 	}{
 		{1500, capella, "2246df4e"}, {1510, deneb, "ae65dfc9"}, {1520, electra, "a045a376"}, {1530, fulu, "c37f7359"},
-		{4500, popping, "bfe577b8"},
+		{4500, popping, "bfe577b8"}, {11000, popsicle, "03906539"}, {11010, gloas, "1cc62d89"},
 	} {
 		at := time.Unix(genesisTime+tc.epoch*secondsPerEpoch, 0)
 		if activeFork(at.Add(-time.Second)) != tc.fork-1 || activeFork(at) != tc.fork ||
@@ -99,7 +99,7 @@ func TestBeaconForkScheduleAndStatus(t *testing.T) {
 			t.Fatalf("wrong boundary at epoch %d", tc.epoch)
 		}
 	}
-	for _, f := range []beaconFork{bellatrix, capella, deneb, electra, fulu, popping} {
+	for _, f := range []beaconFork{bellatrix, capella, deneb, electra, fulu, popping, popsicle, gloas} {
 		spec := f.status()
 		path, size := spec.protocol, spec.size
 		wantPath, wantSize := "/eth2/beacon_chain/req/status/1/ssz_snappy", 84

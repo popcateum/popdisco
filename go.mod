@@ -2,7 +2,7 @@ module github.com/popcateum/popdisco
 
 go 1.25.0
 
-require github.com/popcateum/go-popcateum v1.17.11
+require github.com/popcateum/go-popcateum v1.17.13
 
 require (
 	github.com/ProjectZKM/Ziren/crates/go-runtime/zkvm_runtime v0.0.0-20251001021608-1fe7b43fc4d6 // indirect

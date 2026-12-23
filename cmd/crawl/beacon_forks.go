@@ -23,10 +23,11 @@ const (
 	electra
 	fulu
 	popping
+	popsicle
+	gloas
 )
 
-// Mainnet fork versions share the prefix 0x909ca7. Popping uses suffix 09;
-// suffixes 07 and 08 are reserved for Gloas and Heze.
+// Mainnet fork versions share the prefix 0x909ca7. Suffixes 07 and 08 remain unused.
 var forkSchedule = [...]struct {
 	epoch  int64
 	suffix byte
@@ -39,6 +40,8 @@ var forkSchedule = [...]struct {
 	electra:   {1520, 0x05},
 	fulu:      {1530, 0x06},
 	popping:   {4500, 0x09},
+	popsicle:  {11000, 0x0a},
+	gloas:     {11010, 0x0b},
 }
 
 func activeFork(now time.Time) beaconFork {

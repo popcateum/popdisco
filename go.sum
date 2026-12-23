@@ -202,8 +202,8 @@ github.com/pkg/errors v0.8.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINE
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
 github.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/popcateum/go-popcateum v1.17.11 h1:cqn+Y505emqwxVTjhOsN1H8IihllPYPrcxXWcUrGFpY=
-github.com/popcateum/go-popcateum v1.17.11/go.mod h1:tCqWNpdJ09Wj/ucSwtRlMaYk+rpQXH4IpLK9ZISohQ4=
+github.com/popcateum/go-popcateum v1.17.13 h1:GTHudQFGVRBpLuqqJIa6bpt6C7mGzuq3MrMbKtducZY=
+github.com/popcateum/go-popcateum v1.17.13/go.mod h1:tCqWNpdJ09Wj/ucSwtRlMaYk+rpQXH4IpLK9ZISohQ4=
 github.com/prometheus/client_golang v1.16.0 h1:yk/hx9hDbrGHovbci4BY+pRMfSuuat626eFsHb7tmT8=
 github.com/prometheus/client_golang v1.16.0/go.mod h1:Zsulrv/L9oM40tJ7T815tM89lFEugiJ9HzIqaAx4LKc=
 github.com/prometheus/client_model v0.3.0 h1:UBgGFHqYdG/TPFD1B1ogZywDqEkwp3fBMvqdiQ7Xew4=
